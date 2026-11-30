@@ -1,40 +1,39 @@
-# India Macro & Capital Flows Monitor
+# India Macro Intelligence 🇮🇳
 
-Streamlit dashboard to monitor India's macroeconomic indicators, INR and institutional equity flows.
+An institutional-style, Streamlit macro dashboard for monitoring India's economic backdrop using live retrieval from the public World Bank Indicators API (annual series).
+
+## Indicators
+- **Real GDP growth:** `NY.GDP.MKTP.KD.ZG`
+- **Consumer price inflation:** `FP.CPI.TOTL.ZG`
+- **Official USD/INR exchange rate:** `PA.NUS.FCRF` (INR per USD)
+- **Total foreign exchange reserves:** `FI.RES.TOTL.CD` (current USD; includes gold)
+- **Current account balance:** `BN.CAB.XOKA.GD.ZS` (% of GDP)
+- **Central government debt:** `GC.DOD.TOTL.GD.ZS` (% of GDP)
+
+## Features
+- Institutional-style visual design and investor-oriented layout
+- Latest available observation for each series (years may differ)
+- 10-, 20-, 30-year or full-history selection
+- Interactive time-series charts
+- Consolidated CSV download
+- Source indicator codes, API links and methodology notes
+- Refresh control and one-hour data cache
 
 ## Run locally
 ```bash
 pip install -r requirements.txt
-python data_fetcher.py
 streamlit run app.py
 ```
 
-## Deploy
-Deploy this repository on Streamlit Community Cloud. Select `app.py` as the main file.
+## Deploy on Streamlit Community Cloud
+1. Upload **only these three files** to a GitHub repository: `app.py`, `requirements.txt`, `README.md`.
+2. Go to https://share.streamlit.io/ and connect GitHub.
+3. Select the repository and `app.py` as the entry point.
+4. Deploy.
 
-## Automation
-GitHub Actions runs on weekdays at 02:30 UTC and can also be triggered manually from the Actions tab. Enable Actions and permit workflow commits if prompted.
+No API key or scheduled GitHub Actions workflow is required. The app retrieves public source data on app load, caches it for up to 60 minutes, and offers a manual refresh button.
 
-## Series and sources
-- **GDP growth:** World Bank API `NY.GDP.MKTP.KD.ZG` (annual real GDP growth, fallback series; not quarterly MoSPI data).
-- **Inflation:** World Bank API `FP.CPI.TOTL.ZG` (annual CPI inflation; not monthly MoSPI CPI Combined).
-- **IIP growth:** Intended primary source MoSPI; adapter not implemented.
-- **Repo rate:** Intended primary source RBI; adapter not implemented.
-- **USD/INR:** Yahoo Finance `INR=X` fallback (not primary source). Verify against FBIL/RBI reference rate.
-- **FX reserves:** Intended RBI primary source; adapter not implemented.
-- **FPI/FII and DII flows:** NSE FII/DII endpoint, subject to endpoint availability and schema changes; monthly aggregation of reported daily cash-market net flows.
+## Sources / limitations
+All six indicators are annual World Bank WDI series. Latest observations may not be from the same year, and some series may be unavailable or lagged. The app displays retrieval failures rather than inventing or substituting data. USD/INR is local currency per USD (higher indicates INR depreciation). Reserves are current USD and include gold. Current account is a percentage of GDP. The debt series is the World Bank central-government debt measure, which may differ in definition or coverage from India-specific publications.
 
-This first version is a functional scaffold, not a claim that all eight primary-source adapters have been implemented. `source_status.json` flags source availability. Do not present the missing or fallback series as verified primary-source data.
-
-## Verification for coursework
-1. Trigger the GitHub Action manually.
-2. Review its logs and the committed data files.
-3. In the dashboard's Data & Verification tab, inspect status and latest observation dates.
-4. Independently verify at least one value per series from the original provider.
-5. Capture screenshots of the Action run, dashboard and source checks.
-6. Record the successful pipeline refresh timestamp separately from the observation dates.
-
-## Data conventions
-- USD/INR is INR per USD; a higher value implies INR depreciation.
-- FPI and DII are net cash-equity flows in ₹ crore, displayed as calendar-month totals.
-- No missing values are fabricated or interpolated.
+This is an informational dashboard, not investment advice.
