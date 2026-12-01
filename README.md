@@ -1,21 +1,17 @@
-# India Macro Intelligence
+# India Macro Intelligence — November 2026 cutoff
 
-Institutional-investor-oriented macro monitor for India built in Streamlit using the public World Bank Indicators API.
+Streamlit dashboard focused on current market data and institutional flows, with annual macro fundamentals as context. The dashboard cutoff is November 30, 2026; observations after the cutoff are excluded. This cutoff is not a claim that every indicator has a November 2026 publication.
 
-## Indicators
-- Real GDP growth
-- CPI inflation
-- Official USD/INR exchange rate (annual)
-- Total reserves including gold (USD)
-- Current account balance (% GDP)
-- Central-government debt (% GDP)
+- Daily USD/INR: FRED series DEXINUS, INR per USD.
+- Daily FPI and DII net flows: NSE API (provisional; availability and response schema can change).
+- Annual macro context: World Bank WDI GDP growth, CPI inflation and total reserves.
 
-## Run locally
+## Run
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Annual observations are used without interpolation. Charts use annual integer labels (no fractional-year ticks or comma formatting). Data are cached for up to one hour and can be manually refreshed. Publication lags and revisions vary by indicator.
+FX data are cached for 60 minutes, FPI/DII data for 30 minutes. Manual refresh clears caches. Annual macro charts use ascending integer year labels, with no interpolation. FPI/DII flows are provisional and may be revised; if the NSE feed is unavailable, the app reports that and links to official providers instead of substituting values.
 
-Source: World Bank World Development Indicators API. This dashboard is informational and not investment advice.
+Sources: FRED, NSE, World Bank WDI, NSDL and CDSL.
