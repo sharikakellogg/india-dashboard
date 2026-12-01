@@ -1,189 +1,164 @@
-import streamlit as st
-import pandas as pd
-import requests
-import plotly.graph_objects as go
-from datetime import datetime, timezone
+import json, pathlib
+import pandas as pd, plotly.graph_objects as go, streamlit as st
 
-st.set_page_config(page_title="India Macro Intelligence",page_icon="🇮🇳",layout="wide")
+st.set_page_config(page_title="India Macro Monitor", page_icon="🇮🇳", layout="wide")
+INK, MUTE, BLUE, AMBER, RED, GREEN = "#12263a", "#6b7c8d", "#2f7fa3", "#d98f2b", "#c4473a", "#2e8b6a"
+st.markdown(f"""<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@700;800&display=swap');
+html,body,[class*="css"]{{font-family:Inter,sans-serif}}
+.block-container{{max-width:1320px;padding-top:1rem}}
+.hero{{background:linear-gradient(120deg,#0b1b2b,#16364a 62%,#1b4744);border-radius:20px;padding:30px 34px;margin-bottom:14px}}
+.kick{{color:#9bb9c9;font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:600}}
+.hero h1{{font-family:Manrope;color:#fff;font-size:32px;margin:6px 0 10px}}
+.hero p{{color:#dbe6ee;font-size:16px;line-height:1.55;margin:0;max-width:980px}}
+.fresh{{display:flex;gap:26px;flex-wrap:wrap;background:#f3f7fa;border:1px solid #dde6ed;border-radius:12px;padding:10px 16px;margin-bottom:12px;color:#33485b;font-size:13px}}
+.card{{background:#fff;border:1px solid #dde6ed;border-radius:14px;padding:16px 18px;height:100%}}
+.card h4{{font-family:Manrope;margin:0 0 6px;font-size:15px;color:{INK}}}
+.card p{{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:#33485b}}
+.chip{{display:inline-block;font-size:11px;font-weight:600;padding:2px 9px;border-radius:99px;color:#fff;margin-left:6px;vertical-align:middle}}
+[data-testid="stMetric"]{{background:#fff;border:1px solid #dde6ed;border-radius:12px;padding:12px 14px}}
+[data-testid="stMetricValue"]{{font-family:Manrope;color:{INK}}}
+.h{{font-family:Manrope;font-size:20px;color:{INK};margin:18px 0 2px}}
+.meta{{color:{MUTE};font-size:12px;margin:-6px 0 12px;line-height:1.5}}
+</style>""", unsafe_allow_html=True)
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
-html,body,[class*="css"]{font-family:'DM Sans',sans-serif}
-.block-container{max-width:1480px;padding-top:1.2rem;padding-bottom:2rem}
-.hero{background:linear-gradient(120deg,#0b1b2b,#173a50 65%,#22524d);border:1px solid #2a465b;border-radius:18px;padding:27px 30px;margin-bottom:16px}
-.kicker{color:#a5c0cf;font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
-.hero h1{font-family:Manrope,sans-serif;color:#f7f9fb;font-size:32px;margin:5px 0 8px}
-.hero p{color:#c8d7e3;font-size:14px;max-width:1050px;line-height:1.6;margin:0}
-[data-testid="stMetric"]{background:#101d2b;border:1px solid #26394d;border-radius:14px;padding:15px 17px}
-[data-testid="stMetricLabel"] p{color:#a9b9ca!important;font-size:12px!important;letter-spacing:.04em;text-transform:uppercase}
-[data-testid="stMetricValue"]{color:#f4f7fb!important;font-family:Manrope,sans-serif}
-section[data-testid="stSidebar"]{background:#0b1420}
-section[data-testid="stSidebar"] *{color:#e5edf5}
-.note{border-left:3px solid #6a9fb5;padding:10px 14px;background:rgba(105,159,181,.08);border-radius:0 8px 8px 0;color:#52697c;font-size:13px}
-</style>
-""",unsafe_allow_html=True)
+p = pathlib.Path("data/latest.json")
+if not p.exists(): st.error("data/latest.json missing. Run `python fetch_data.py`."); st.stop()
+D = json.loads(p.read_text()); S = D["series"]
 
-WB={
-"GDP growth":{"code":"NY.GDP.MKTP.KD.ZG","unit":"%","description":"Real GDP growth"},
-"Inflation":{"code":"FP.CPI.TOTL.ZG","unit":"%","description":"Consumer price inflation"},
-"FX reserves":{"code":"FI.RES.TOTL.CD","unit":"USD bn","description":"Total reserves, incl. gold"}
-}
-WB_API="https://api.worldbank.org/v2/country/IND/indicator/{code}?format=json&per_page=2000"
-DATA_CUTOFF=pd.Timestamp("2026-11-30")
+def frame(k):
+    d = pd.DataFrame(S[k]["obs"], columns=["date", "value"]); d["date"] = pd.to_datetime(d["date"]); return d
+def last(k):
+    d = frame(k); return d.iloc[-1] if len(d) else None
+def quarter(ts):
+    q = {3: "Q4", 6: "Q1", 9: "Q2", 12: "Q3"}[ts.month]; fy = ts.year if ts.month == 3 else ts.year + 1
+    return f"{q} FY{str(fy)[2:]}"
+def when(k, ts):
+    f = S[k]["freq"]
+    return quarter(ts) if f == "quarterly" else (f"{ts:%b %Y}" if f == "monthly" else f"{ts:%d %b %Y}")
+def fmt(v, k): m = S[k]; return f"{m['prefix']}{v:,.{m['dp']}f}{m['suffix']}"
+def chip(t, c): return f'<span class="chip" style="background:{c}">{t}</span>'
+def base(fig, h=330, title=""):
+    fig.update_layout(height=h, margin=dict(l=8, r=8, t=44, b=8), title=dict(text=title, font=dict(size=15, family="Manrope", color=INK)),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=dict(family="Inter", size=12), showlegend=False, hovermode="x")
+    fig.update_xaxes(showgrid=False); fig.update_yaxes(gridcolor="rgba(120,140,160,.18)", zeroline=False); return fig
+def meta(k):
+    m, l = S[k], last(k)
+    tag = {"ok": "Live", "manual": "Updated from official release", "stale": "LIVE PULL FAILED, showing last stored data"}[m["status"]]
+    st.markdown(f'<div class="meta"><b>{tag}</b> · {m["unit"]} · {m["freq"].capitalize()} · Latest: {when(k, l.date) if l is not None else "n/a"} · '
+                f'<a href="{m["url"]}">{m["source"]}</a><br>{m["note"]}{" · Error: " + m["error"] if m["status"] == "stale" and m["error"] else ""}</div>', unsafe_allow_html=True)
 
-@st.cache_data(ttl=3600,show_spinner=False)
-def fetch_wb(code):
-    r=requests.get(WB_API.format(code=code),timeout=25,headers={"User-Agent":"IndiaMacroMonitor"})
-    r.raise_for_status();p=r.json()
-    if not p or len(p)<2 or p[1] is None: raise ValueError("No World Bank observations.")
-    df=pd.DataFrame([{"year":int(x["date"]),"value":float(x["value"])} for x in p[1] if x.get("value") is not None])
-    df=df.groupby("year",as_index=False).mean(numeric_only=True).sort_values("year")
-    df["year"]=df.year.astype(int)
-    df=df[df.year<=2026]
-    return df
+cpi, repo, gdp, iip, fx = (last(k) for k in ("cpi", "repo", "gdp", "iip", "usdinr"))
+real = repo.value - cpi.value if (repo is not None and cpi is not None) else None
 
-# FRED CSV endpoint, daily USD/INR observations. DEXINUS = Indian rupees per US dollar.
-@st.cache_data(ttl=3600,show_spinner=False)
-def fetch_fx():
-    url="https://fred.stlouisfed.org/graph/fredgraph.csv?id=DEXINUS"
-    df=pd.read_csv(url)
-    df.columns=["date","value"]
-    df["date"]=pd.to_datetime(df.date,errors="coerce")
-    df["value"]=pd.to_numeric(df.value,errors="coerce")
-    df=df.dropna().sort_values("date")
-    df=df[df.date<=DATA_CUTOFF]
-    return df
+# ---------- Hero and headline ----------
+if cpi is not None and repo is not None and gdp is not None:
+    infl = "above the RBI's 6% tolerance ceiling" if cpi.value > 6 else ("inside the RBI's 2-6% band" if cpi.value >= 2 else "below the RBI's 2-6% band")
+    head = (f"India is growing fast ({gdp.value:.1f}% in {quarter(gdp.date)}) but inflation is {cpi.value:.2f}%, {infl}. "
+            f"With the repo rate at {repo.value:.2f}%, the real policy rate is {real:+.2f} points.")
+else: head = "Growth, inflation, policy and the rupee in one view."
+st.markdown(f'<div class="hero"><div class="kick">Country monitor · India · as of {pd.Timestamp.now():%d %B %Y}</div><h1>India Macro Monitor</h1><p>{head}</p></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="fresh"><span>Last successful live refresh (UTC): <b>{D.get("refreshed_utc") or "never"}</b></span>'
+            f'<span>Live series healthy: <b>{D.get("live_ok", 0)}/{D.get("live_total", 0)}</b></span>'
+            f'<span>Refresh time is when the pipeline last ran. Each chart shows its own latest observation date.</span></div>', unsafe_allow_html=True)
 
-# NSE provisional FPI/FII and DII cash-market trading data.
-@st.cache_data(ttl=1800,show_spinner=False)
-def fetch_flows():
-    url="https://www.nseindia.com/api/fiidiiTradeReact"
-    s=requests.Session()
-    s.headers.update({"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36","Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9","Referer":"https://www.nseindia.com/reports/fii-dii"})
-    s.get("https://www.nseindia.com/",timeout=15)
-    r=s.get(url,timeout=20);r.raise_for_status()
-    data=r.json()
-    if isinstance(data,dict):
-        data=data.get("data",data.get("dataArr",data.get("records",[])))
-    if not isinstance(data,list) or not data: raise ValueError("NSE returned no flow records.")
-    df=pd.DataFrame(data)
-    # NSE endpoint field naming has varied; map likely names flexibly.
-    def find(candidates):
-        for c in candidates:
-            if c in df.columns:return c
-        lower={str(c).lower():c for c in df.columns}
-        for c in candidates:
-            if c.lower() in lower:return lower[c.lower()]
-        return None
-    d=find(["date","tradedate","tradeDate"])
-    fnet=find(["fiiNetValue","fpiNetValue","fii_net","fpi_net","foreignNet"])
-    dnet=find(["diiNetValue","dii_net","domesticNet"])
-    if not d or not fnet or not dnet: raise ValueError("NSE response format changed; field mapping unavailable.")
-    out=df[[d,fnet,dnet]].copy();out.columns=["date","FPI net","DII net"]
-    out["date"]=pd.to_datetime(out.date,dayfirst=True,errors="coerce")
-    for c in ["FPI net","DII net"]:
-        out[c]=pd.to_numeric(out[c].astype(str).str.replace(",",""),errors="coerce")
-    out=out.dropna().sort_values("date")
-    out=out[out.date<=DATA_CUTOFF]
-    return out
+# ---------- The read ----------
+c1, c2, c3 = st.columns(3)
+if cpi is not None:
+    col, tag = (RED, "Above ceiling") if cpi.value > 6 else ((AMBER, "Above target") if cpi.value > 4 else (GREEN, "At or below target"))
+    c1.markdown(f'<div class="card"><h4>Inflation {chip(tag, col)}</h4><p>CPI is {cpi.value:.2f}% in {when("cpi", cpi.date)}. The RBI targets 4% with a 2-6% tolerance band. '
+                f'Food and fuel are driving it, and the RBI has said rate cuts are off the table.</p></div>', unsafe_allow_html=True)
+if repo is not None and real is not None:
+    col, tag = (RED, "Negative real rate") if real < 0 else (GREEN, "Positive real rate")
+    c2.markdown(f'<div class="card"><h4>Policy {chip(tag, col)}</h4><p>Repo rate {repo.value:.2f}% minus CPI {cpi.value:.2f}% gives a real rate of {real:+.2f} points. '
+                f'A negative real rate means policy is still loose against inflation. The next MPC meeting is 2 to 4 December 2026.</p></div>', unsafe_allow_html=True)
+iip_txt = f", and industrial output rose {iip.value:.1f}% in {when('iip', iip.date)}" if iip is not None else ""
+if gdp is not None:
+    c3.markdown(f'<div class="card"><h4>Growth {chip("Strong", GREEN) if gdp.value >= 7 else chip("Moderate", AMBER)}</h4><p>GDP grew {gdp.value:.1f}% y/y in {quarter(gdp.date)}'
+                f'{iip_txt}. '
+                f'The RBI projects about 7.1% for FY27, so growth is running ahead of its forecast.</p></div>', unsafe_allow_html=True)
 
-def chart_line(df,x,y,title,ylabel,ascending_labels=False):
-    fig=go.Figure()
-    fig.add_trace(go.Scatter(x=df[x],y=df[y],mode="lines",line=dict(width=2.5),marker=dict(size=4),hovertemplate=f"{x}: %{{x}}<br>{y}: %{{y:.2f}}<extra></extra>"))
-    fig.update_layout(height=350,margin=dict(l=8,r=8,t=45,b=20),title=dict(text=title,font=dict(size=15)),yaxis_title=ylabel,xaxis_title="",hovermode="x",showlegend=False,paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(0,0,0,0)",font=dict(family="DM Sans",size=12),yaxis=dict(gridcolor="rgba(120,140,160,.18)"))
-    if ascending_labels:
-        labels=df[x].astype(str).tolist()
-        fig.update_xaxes(type="category",categoryorder="array",categoryarray=labels,tickmode="array",tickvals=labels,ticktext=labels,showgrid=False)
-    else: fig.update_xaxes(showgrid=False)
-    return fig
+# ---------- KPI tiles ----------
+st.markdown("")
+tiles = st.columns(6)
+def tile(col, k, label=None, delta=None):
+    l = last(k)
+    if l is None: col.metric(label or S[k]["name"], "No data"); return
+    col.metric(label or S[k]["name"], fmt(l.value, k), delta=delta); col.caption(f"{when(k, l.date)} · {S[k]['freq']}")
+d = frame("cpi"); tile(tiles[0], "cpi", delta=f"{cpi.value - d.iloc[-2].value:+.2f} pp vs prior month" if len(d) > 1 else None)
+tile(tiles[1], "repo", delta=f"{repo.value - frame('repo').iloc[-2].value:+.2f} pp at last decision" if len(frame("repo")) > 1 else None)
+if real is not None: tiles[2].metric("Real policy rate", f"{real:+.2f} pp"); tiles[2].caption("Repo minus latest CPI · derived")
+tile(tiles[3], "gdp"); tile(tiles[4], "iip")
+f = frame("usdinr"); ch = None
+if len(f) > 21: ch = f"{(f.iloc[-1].value / f.iloc[-22].value - 1) * 100:+.1f}% vs ~1 month ago"
+tile(tiles[5], "usdinr", delta=ch)
 
-with st.sidebar:
-    st.markdown("### 🇮🇳 India Macro Intelligence")
-    st.caption("Institutional investor country monitor")
-    if st.button("↻ Refresh data",use_container_width=True):
-        fetch_wb.clear();fetch_fx.clear();fetch_flows.clear();st.rerun()
-    st.caption("Automatic refresh: 60 minutes for macro/FX and 30 minutes for flows.")
-    st.divider()
-    st.markdown("[World Bank](https://api.worldbank.org/)")
-    st.markdown("[FRED](https://fred.stlouisfed.org/)")
-    st.markdown("[NSE FPI/DII](https://www.nseindia.com/reports/fii-dii)")
+tab1, tab2, tab3, tab4 = st.tabs(["Charts", "What to watch and do", "Sources and verification", "Methodology"])
 
-st.markdown("""<div class="hero"><div class="kicker">Country monitor · India</div><h1>India Macro Intelligence</h1><p>Track the macro fundamentals, currency and institutional capital flows relevant to an international investor. Data are sourced from public providers; indicators have different publication frequencies and provisionality. Data cutoff: November 30, 2026.</p></div>""",unsafe_allow_html=True)
+with tab1:
+    a, b = st.columns(2)
+    with a:
+        d = frame("cpi"); fig = go.Figure()
+        fig.add_hrect(y0=2, y1=6, fillcolor=BLUE, opacity=.08, line_width=0)
+        fig.add_hline(y=4, line_dash="dot", line_color=MUTE, annotation_text="RBI target 4%", annotation_position="bottom right")
+        fig.add_scatter(x=d.date, y=d.value, mode="lines+markers", line=dict(color=RED, width=3), marker=dict(size=7), hovertemplate="%{x|%b %Y}: %{y:.2f}%<extra></extra>")
+        fig.update_xaxes(tickformat="%b %Y"); fig.update_yaxes(ticksuffix="%")
+        st.plotly_chart(base(fig, title="CPI inflation vs the RBI band (shaded 2-6%)"), width="stretch"); meta("cpi")
+    with b:
+        d = frame("repo"); fig = go.Figure()
+        fig.add_scatter(x=list(d.date) + [pd.Timestamp.now().normalize()], y=list(d.value) + [d.value.iloc[-1]], mode="lines+markers", line=dict(color=BLUE, width=3, shape="hv"), marker=dict(size=7),
+                        hovertemplate="%{x|%d %b %Y}: %{y:.2f}%<extra></extra>")
+        fig.update_xaxes(tickformat="%d %b %Y"); fig.update_yaxes(ticksuffix="%", range=[min(d.value) - .5, max(d.value) + .5])
+        st.plotly_chart(base(fig, title="RBI repo rate (step line)"), width="stretch"); meta("repo")
+    a, b = st.columns(2)
+    with a:
+        d = frame("gdp"); lab = [quarter(x) for x in d.date]
+        fig = go.Figure(go.Bar(x=lab, y=d.value, marker_color=BLUE, text=[f"{v:.1f}%" for v in d.value], textposition="outside", hovertemplate="%{x}: %{y:.1f}%<extra></extra>"))
+        fig.update_yaxes(ticksuffix="%", range=[0, max(d.value) * 1.25])
+        st.plotly_chart(base(fig, title="Real GDP growth, y/y"), width="stretch"); meta("gdp")
+    with b:
+        d = frame("iip"); lab = [f"{x:%b %Y}" for x in d.date]
+        fig = go.Figure(go.Bar(x=lab, y=d.value, marker_color=GREEN, text=[f"{v:.1f}%" for v in d.value], textposition="outside"))
+        fig.update_yaxes(ticksuffix="%", range=[0, max(d.value) * 1.25])
+        st.plotly_chart(base(fig, title="Industrial production (IIP), y/y"), width="stretch"); meta("iip")
+    f = frame("usdinr")
+    if len(f):
+        fig = go.Figure(go.Scatter(x=f.date, y=f.value, mode="lines", line=dict(color=INK, width=2.2), hovertemplate="%{x|%d %b %Y}: ₹%{y:.2f}<extra></extra>"))
+        fig.update_xaxes(tickformat="%b %Y", rangeselector=dict(buttons=[dict(count=3, label="3M", step="month", stepmode="backward"), dict(count=1, label="1Y", step="year", stepmode="backward"), dict(step="all", label="Max")]))
+        fig.update_yaxes(tickprefix="₹")
+        st.plotly_chart(base(fig, 340, "USD/INR: rupees per US dollar (up = weaker rupee)"), width="stretch")
+    else: st.warning("USD/INR has no stored data yet. Run the refresh workflow once.")
+    meta("usdinr")
 
-# Investor-relevant fast data: daily USD/INR and daily flows, plus annual macro context.
-st.subheader("Markets & institutional flows")
-fx_error=flow_error=wb_errors={}
-try: fx=fetch_fx()
-except Exception as e: fx=None;fx_error=str(e)
-try: flows=fetch_flows()
-except Exception as e: flows=None;flow_error=str(e)
+with tab2:
+    st.markdown('<div class="h">Dates that move these numbers</div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame([
+        {"Date": "2 to 4 Dec 2026", "Event": "RBI Monetary Policy Committee meeting", "Why it matters": "Another hike, or a pause, sets loan and deposit rates and the rupee's direction"},
+        {"Date": "14 Dec 2026", "Event": "November CPI (MoSPI)", "Why it matters": "Shows whether inflation keeps rising after 6.09% in October"},
+        {"Date": "7 Jan 2027", "Event": "First advance GDP estimate for FY27", "Why it matters": "Official full-year growth call"}]), hide_index=True, width="stretch")
+    a, b = st.columns(2)
+    a.markdown('<div class="card"><h4>If you are studying this</h4><p><b>1.</b> Compare CPI to the shaded 2-6% band: it is the RBI\'s mandate.<br>'
+               '<b>2.</b> Read the real policy rate: with inflation above the repo rate, policy is accommodative on paper.<br>'
+               '<b>3.</b> Note the series break: CPI moved to a 2024 base in January 2026, so earlier years are not directly comparable.<br>'
+               '<b>4.</b> Open Sources and verification to see every number traced to an official release.</p></div>', unsafe_allow_html=True)
+    b.markdown('<div class="card"><h4>If you invest or borrow in India</h4><p><b>Loans:</b> a repo hike raises floating-rate loan EMIs.<br>'
+               '<b>Deposits and bonds:</b> new fixed deposits tend to pay more after hikes; existing bond prices tend to fall.<br>'
+               '<b>Rupee:</b> a weaker rupee raises the cost of imports and foreign education, and cuts returns for foreign investors.<br>'
+               '<b>Next step:</b> check the 2 to 4 December decision before changing any rate-sensitive position.<br>'
+               '<span style="color:#6b7c8d">Educational context only. Not investment advice.</span></p></div>', unsafe_allow_html=True)
 
-range_fx=st.radio("USD/INR history",["3 months","1 year","3 years","Full history"],horizontal=True,index=2,key="fxrange")
-if fx is not None and not fx.empty:
-    start={"3 months":fx.date.max()-pd.DateOffset(months=3),"1 year":fx.date.max()-pd.DateOffset(years=1),"3 years":fx.date.max()-pd.DateOffset(years=3),"Full history":fx.date.min()}[range_fx]
-    fx_view=fx[fx.date>=start].copy()
-    latest=fx.iloc[-1];prev=fx.iloc[-2] if len(fx)>1 else latest
-    a,b,c=st.columns(3)
-    a.metric("USD / INR",f"₹{latest.value:.2f}",f"{latest.value-prev.value:+.2f} vs previous observation",delta_color="off")
-    b.metric("Latest FX observation",latest.date.strftime("%d %b %Y"))
-    c.metric("Observations loaded",f"{len(fx):,}",caption="Daily FRED series")
-    st.plotly_chart(chart_line(fx_view,"date","value","Daily USD/INR · INR per USD","INR per USD"),use_container_width=True)
-else:
-    st.warning(f"Daily FX data could not be loaded from FRED. {fx_error}")
+with tab3:
+    sd = pd.read_csv("data/seed.csv") if pathlib.Path("data/seed.csv").exists() else pd.DataFrame()
+    st.markdown('<div class="h">Every manually logged figure, with its source</div>', unsafe_allow_html=True)
+    st.dataframe(sd, hide_index=True, width="stretch", column_config={"source_url": st.column_config.LinkColumn("source")})
+    st.markdown('<div class="h">Data health</div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame([{"Series": m["name"], "Mode": m["mode"], "Frequency": m["freq"], "Latest observation": when(k, last(k).date) if last(k) is not None else "n/a",
+        "Last live pull or check (UTC)": m["last_success_utc"] or "never", "Status": m["status"]} for k, m in S.items()]), hide_index=True, width="stretch")
+    st.caption("Spot-check one USD/INR day against the ECB reference-rate page and log it in data/verification.csv.")
 
-st.subheader("Foreign and domestic institutional flows")
-st.caption("Daily cash-market net investment/trading data; values are ₹ crore. NSE data may be provisional and can be revised.")
-if flows is not None and not flows.empty:
-    period=st.radio("Flow display",["1 month","3 months","1 year","Full history"],horizontal=True,index=1,key="flowrange")
-    cut={"1 month":flows.date.max()-pd.DateOffset(months=1),"3 months":flows.date.max()-pd.DateOffset(months=3),"1 year":flows.date.max()-pd.DateOffset(years=1),"Full history":flows.date.min()}[period]
-    fv=flows[flows.date>=cut].copy()
-    last=fv.iloc[-1]
-    col1,col2,col3=st.columns(3)
-    col1.metric("Latest FPI net flow",f"₹{last['FPI net']:,.0f} cr",caption=last.date.strftime("%d %b %Y"))
-    col2.metric("Latest DII net flow",f"₹{last['DII net']:,.0f} cr",caption=last.date.strftime("%d %b %Y"))
-    col3.metric("Latest trading date",last.date.strftime("%d %b %Y"))
-    fig=go.Figure()
-    fig.add_trace(go.Bar(x=fv.date,y=fv["FPI net"],name="FPI net"))
-    fig.add_trace(go.Bar(x=fv.date,y=fv["DII net"],name="DII net"))
-    fig.update_layout(barmode="group",height=420,margin=dict(l=10,r=10,t=40,b=20),title="Daily FPI & DII net flows",yaxis_title="₹ crore",xaxis_title="",hovermode="x",paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(0,0,0,0)",font=dict(family="DM Sans"),yaxis=dict(gridcolor="rgba(120,140,160,.18)"))
-    st.plotly_chart(fig,use_container_width=True)
-    st.download_button("Download FPI/DII flows (CSV)",fv.to_csv(index=False).encode(),file_name="india_fpi_dii_daily.csv",mime="text/csv")
-else:
-    st.warning(f"Daily FPI/DII data could not be retrieved automatically in this deployment. {flow_error}")
-    st.markdown("Use the official [NSE FPI/DII page](https://www.nseindia.com/reports/fii-dii), [NSDL](https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx), or [CDSL](https://www.cdslindia.com/eservices/publications/fiidaily) for current data. The dashboard will not fabricate or silently substitute flow values.")
-
-st.subheader("Macro fundamentals · annual context")
-st.caption("These series are annual and may lag current market data. They are not intended as real-time indicators.")
-wbdata={}
-for name,m in WB.items():
-    try:wbdata[name]=fetch_wb(m["code"])
-    except Exception as e:wb_errors[name]=str(e)
-if wbdata:
-    kcols=st.columns(len(wbdata))
-    for c,(name,df) in zip(kcols,wbdata.items()):
-        row=df.iloc[-1]
-        val=row.value/1e9 if name=="FX reserves" else row.value
-        label=f"${val:,.1f} bn" if name=="FX reserves" else f"{val:.1f}%"
-        c.metric(name,label,caption=f"Annual · {int(row.year)}")
-    tabs=st.tabs(list(wbdata.keys()))
-    for tab,(name,df) in zip(tabs,wbdata.items()):
-        with tab:
-            yrs=st.radio(f"Range · {name}",["10 years","20 years","30 years","Full history"],horizontal=True,key=f"wb_{name}")
-            cutyear={"10 years":df.year.max()-9,"20 years":df.year.max()-19,"30 years":df.year.max()-29,"Full history":df.year.min()}[yrs]
-            d=df[df.year>=cutyear].copy()
-            if name=="FX reserves":d["value"]=d.value/1e9
-            d["year_label"]=d.year.astype(int).astype(str)
-            # Explicit ascending categorical order fixes reverse/inverted year labels.
-            st.plotly_chart(chart_line(d,"year_label","value",WB[name]["description"],"USD bn" if name=="FX reserves" else "%",True),use_container_width=True)
-st.markdown("""<div class="note">Definitions matter: USD/INR is a daily market-data series; FPI and DII are daily cash-market flow data (NSE figures may be provisional); World Bank GDP, inflation and reserves are annual context. The data frequencies are intentionally separated rather than presented as if they were comparable.</div>""",unsafe_allow_html=True)
-
-with st.expander("Sources, methodology & caveats"):
-    st.markdown("**Daily USD/INR:** FRED series DEXINUS (Indian rupees per U.S. dollar).")
-    st.markdown("**FPI/DII flows:** NSE provisional institutional trading data. Daily values may change after custodial confirmation; use NSDL/CDSL for confirmed/official flow reports.")
-    st.markdown("**Annual macro context:** World Bank WDI. Latest available observation may be older than the current calendar year.")
-    st.markdown("**Data cutoff:** November 30, 2026; observations after the cutoff are excluded. This does not mean every indicator has a November 2026 observation.\n\n**Refresh:** manual refresh button; data cache is one hour (FX and annual macro) and 30 minutes (flow data).")
-    for name,m in WB.items():
-        st.markdown(f"- {name}: `{m['code']}` [API](https://api.worldbank.org/v2/country/IND/indicator/{m['code']}?format=json)")
-    st.markdown("**Retrieved (UTC):** "+datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"))
-st.caption("INDIA MACRO INTELLIGENCE · Public-source data · Informational only, not investment advice")
+with tab4:
+    st.markdown("""**Transformations.** Real policy rate = repo rate minus latest CPI y/y (percentage points). Quarter labels follow the Indian fiscal year (April to March), so Jul-Sep 2026 is Q2 FY27.
+**Exchange rate.** Rupees per one US dollar (direct quote). A higher number means a weaker rupee. ECB reference rates are not the RBI/FBIL rate.
+**Refresh.** A scheduled GitHub Action pulls live series on weekdays. Release-driven series (repo, GDP, IIP) are logged from official releases in data/seed.csv. A failed live pull never updates its timestamp.
+**Limits.** CPI is on a new 2024 base from January 2026, so only about ten months of y/y history exist. Latest CPI and IIP are provisional and get revised.""")
+st.caption("Informational only; not investment advice.")
